@@ -1,0 +1,48 @@
+name: Build Good Pipa
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write        # lets the tag job attach the zip to a GitHub Release
+
+jobs:
+  windows:
+    name: Windows (VST3 + Standalone)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Collect the plugin
+        shell: pwsh
+        run: |
+          $vst3 = Get-ChildItem -Path build -Recurse -Directory -Filter "*.vst3" | Select-Object -First 1
+          if (-not $vst3) { throw "VST3 bundle was not produced" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Recurse -Force $vst3.FullName dist/
+          $exe = Get-ChildItem -Path build -Recurse -Filter "Good Pipa.exe" | Select-Object -First 1
+          if ($exe) { Copy-Item -Force $exe.FullName dist/ }
+          Compress-Archive -Path "dist/*" -DestinationPath GoodPipa-Windows.zip -Force
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoodPipa-Windows
+          path: GoodPipa-Windows.zip
+          if-no-files-found: error
+
+      - name: Attach to GitHub Release (tags like v0.3.0)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: GoodPipa-Windows.zip
